@@ -486,6 +486,23 @@ blueprint:
           step: 10
           unit_of_measurement: seconds
           mode: slider
+    companion_stop_delay_seconds:
+      name: 🔥 Companion Stop Delay
+      description: How long to keep the fan running at the Companion Fan Speed
+        after the heat source stops heating, so a short idle between heating
+        cycles does not stop the fan. Only applies when the fan is still at the
+        Companion Fan Speed and no other sensor wants it. If the heat source
+        starts heating again during the delay the fan keeps running. After the
+        delay the fan follows the other sensors, or turns off. Set to 0 for no
+        delay.
+      default: 300
+      selector:
+        number:
+          min: 0
+          max: 1800
+          step: 10
+          unit_of_measurement: seconds
+          mode: slider
 
   source_url: https://community.home-assistant.io/t/adaptive-fan-speed-control-based-on-temperature-and-speed-range/678152
 variables:
@@ -522,6 +539,7 @@ variables:
   companion_entity: !input companion_entity
   companion_speed: !input companion_speed
   companion_delay_seconds: !input companion_delay_seconds
+  companion_stop_delay_seconds: !input companion_stop_delay_seconds
   sensor_entities: !input sensor_entities
   fan_speed: '{{ state_attr(fan_switch,''percentage'') | float(0)}}'
   sensor_eval: >-
@@ -674,6 +692,29 @@ action:
       {% set c = companion_entity %}
       {% set heating = is_state_attr(c, 'hvac_action', 'heating') if c.split('.')[0] == 'climate' else is_state(c, 'on') %}
       {{ heating and (blocker_entity in [none, ''] or is_state(blocker_entity, 'off')) }}
+- if:
+  - condition: template
+    alias: Companion just stopped, the fan is still at the companion speed and nothing else wants it, so apply the stop delay
+    value_template: >-
+      {{ companion_entity not in [none, ''] and not companion_on
+         and states(fan_switch) == 'on'
+         and sensor_top | float(0) == 0
+         and companion_stop_delay_seconds | float(0) > 0
+         and (fan_speed | float(0) - ([companion_speed | float(0), 100] | min)) | abs < 1 }}
+  then:
+  - wait_template: >-
+      {% set c = companion_entity %}
+      {% set heating = is_state_attr(c, 'hvac_action', 'heating') if c.split('.')[0] == 'climate' else is_state(c, 'on') %}
+      {{ heating or (blocker_entity not in [none, ''] and is_state(blocker_entity, 'on')) }}
+    timeout:
+      seconds: "{{ companion_stop_delay_seconds | int(0) }}"
+    continue_on_timeout: true
+  - condition: template
+    alias: Heat source did not resume heating during the delay and the blocker is off, otherwise stop and let the next check decide
+    value_template: >-
+      {% set c = companion_entity %}
+      {% set heating = is_state_attr(c, 'hvac_action', 'heating') if c.split('.')[0] == 'climate' else is_state(c, 'on') %}
+      {{ not heating and (blocker_entity in [none, ''] or is_state(blocker_entity, 'off')) }}
 - if:
   - condition: template
     alias: All previously-down sensors have recovered
