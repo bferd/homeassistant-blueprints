@@ -700,7 +700,7 @@ action:
          and states(fan_switch) == 'on'
          and sensor_top | float(0) == 0
          and companion_stop_delay_seconds | float(0) > 0
-         and (fan_speed | float(0) - ([companion_speed | float(0), 100] | min)) | abs < 1 }}
+         and (fan_speed | float(0) - ([companion_speed | float(0), 100] | min)) | abs <= ([1, state_attr(fan_switch, 'percentage_step') | float(1)] | max) }}
   then:
   - wait_template: >-
       {% set c = companion_entity %}
