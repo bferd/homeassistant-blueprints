@@ -15,6 +15,7 @@ A Home Assistant blueprint that automatically sets fan speed based on one or mor
 - If a sensor becomes unavailable, it's excluded from the calculation rather than treated as a zero — the fan keeps responding to whichever sensors are still healthy, and only freezes at its current speed if every configured sensor goes down at once. An optional companion app notification fires whenever at least one sensor is down (listing which), throttled to once per outage plus a one-time "recovered" notification, if you provide a tracking helper.
 - Supports an optional **Ambient Reference Sensor** (e.g. an outdoor temperature sensor, or a home-average temperature/humidity helper) that caps the effective off threshold to what's physically achievable — so if it's 26°C outside, the fan stops trying to push the room below 26°C rather than running at full speed indefinitely toward an impossible target.
 - Supports an optional blocking entity (e.g. sleep mode, away mode) with a configurable action — **Pause** (fan coasts at current speed, no adjustments) or **Shut off** (fan turns off immediately when the blocker activates).
+- Supports an optional **Companion Heat Source** (e.g. a fireplace thermostat) that runs the fan at a fixed speed while it is heating, with a start delay so short bursts don't run the fan. It competes with the other sensors under the same highest-wins rule, and when it stops heating the fan steps down to whatever the other sensors want.
 - Supports an optional custom trigger input for advanced use — e.g. reacting on every native sensor update instead of polling, or a custom sub-minute polling interval.
 
 ## Multiple sensors
@@ -75,6 +76,18 @@ The direction is handled automatically per mode:
 - Humidity Low mode: inverted automatically via the existing sign-flip — fan stops when room rises to ambient from below
 
 If the ambient sensor goes unavailable, the correction silently disables itself and the automation falls back to the configured off thresholds as-is. Air quality sensors are not affected — there's no meaningful physical ceiling for an air quality reading in the same sense.
+
+## Companion Heat Source
+
+For a heat source that should also move air, such as a fireplace or wood stove with a thermostat. Set it as the Companion Heat Source and the blueprint treats it as one more vote in the highest-wins comparison.
+
+- **Climate entity:** counts as heating while its `hvac_action` is `heating`.
+- **Binary sensor, switch or toggle:** counts as heating while `on`.
+- **While heating:** the fan runs at the Companion Fan Speed (default 60%).
+- **Start delay:** if the fan is off and no other sensor wants it, the automation waits for the Companion Start Delay (default 180 seconds). The fan only starts if the heat source is still heating at the end of the wait. If it stops first, the fan never runs. Set the delay to 0 to disable it.
+- **When it stops heating:** its vote drops to 0 and the fan steps down to whatever the other sensors want, using the Maximum percentage change setting. If nothing else wants the fan, it turns off.
+
+If the fan is already running for another sensor when heating starts, there is no delay and the fan steps up toward the companion speed. The companion speed is capped at 100% but is not limited by Maximum Fan Speed. While the start delay is waiting, the automation can't process other checks, which only matters when the fan is off and nothing else wants it.
 
 ## Blocking entity
 
@@ -163,11 +176,19 @@ Inputs are grouped into sections in the blueprint UI. Basic Setup is open by def
 |---|---|
 | Ambient Reference Sensor (optional) | A temperature or humidity sensor representing ambient conditions (e.g. outdoor temp, home average humidity). Caps the effective off threshold so the fan stops trying once it reaches ambient. See "Ambient Reference Sensor" above. |
 
+### Companion Heat Source
+
+| Input | Description |
+|---|---|
+| Companion Heat Source (optional) | A climate entity (heating while `hvac_action` is `heating`) or a binary sensor, switch or toggle (heating while on). See "Companion Heat Source" above. |
+| Companion Fan Speed | Fixed fan speed while the heat source is heating (1 to 100%) |
+| Companion Start Delay | Seconds the heat source must keep heating before the fan starts, when the fan is off and nothing else wants it (0 to 600 seconds). 0 disables the delay. |
+
 ## Known limitations
 
 - The Custom Trigger Override is additive, not exclusive — anything added there runs alongside the periodic check, not instead of it. Blueprints can't conditionally disable one static trigger based on another input's value.
 - Dual-setpoint thermostats (separate heat/cool targets) aren't supported when a thermostat is selected — see "Thermostat mode mechanics" above for what happens instead.
-- Mode is `queued` with a max of 2 (current run + 1 queued) rather than unbounded, so a very fast custom override trigger combined with a long cooldown can't build an unbounded backlog — excess trigger events beyond that are dropped (logged as a warning) rather than queued indefinitely.
+- Mode is `queued` with a max of 2 (current run + 1 queued) rather than unbounded, so a very fast custom override trigger combined with a long cooldown can't build an unbounded backlog — excess trigger events beyond that are dropped rather than queued indefinitely. The automation sets `max_exceeded: silent`, so these drops (which are expected during the Companion Start Delay wait) don't write "Maximum number of runs exceeded" warnings to the log. That also means a genuine run backlog from some other cause won't be logged.
 - Blueprints can't conditionally hide or disable inputs based on which entities are selected, so each mode's inputs are grouped into collapsed sections instead.
 - Threshold sliders are shared per detected type, not per sensor instance — two sensors of the same type in the list (e.g. two humidity sensors) can't have independently configured thresholds. See "Multiple sensors" above.
 - Mode detection happens via each sensor's `device_class` attribute, and there's no way to surface "this is the mode I detected for each one" inside the blueprint's own configuration form — blueprint inputs are static and can't be templated against another input's current value, confirmed against HA's own blueprint schema docs (and there's an open, unimplemented feature request for exactly this on HA's GitHub). If you want confirmation of which mode got picked per entity, that only becomes visible after the automation is saved and has run at least once — e.g. via its trace, not during setup.
@@ -177,6 +198,7 @@ Inputs are grouped into sections in the blueprint UI. Basic Setup is open by def
 
 | Version | Changes |
 |---|---|
+| v1.4.0 | Added optional Companion Heat Source (climate entity, binary sensor, switch or toggle) with a fixed Companion Fan Speed and a Companion Start Delay. Its vote competes with other sensors under highest-wins and steps down via Maximum percentage change when it stops heating. Added `max_exceeded: silent` to suppress run-limit warnings during the start delay. |
 | v1.3.0 | Inputs regrouped into collapsible sections (Basic Setup, Temperature, Thermostats, Humidity, Air Quality, Timing and Behavior, Blocking Entity, Notifications, Ambient Reference) so unused sensor types can stay collapsed. Descriptions shortened. Input names and automation logic unchanged, so existing automations keep their saved values. Requires Home Assistant 2024.6 or newer. |
 | v1.1.0 | Added Ambient Reference Sensor (outdoor temp / home average) to cap the effective off threshold at what's physically achievable. Added Blocking Entity Action toggle (Pause vs Shut off). Cooldown delay now uses `wait_template` instead of `delay` so it exits immediately if the blocker activates mid-wait, enabling near-instant fan shutoff when combined with a Custom Trigger Override on the blocker entity. |
 | v1.0.0 | Initial release — multi-sensor support, Temperature / Humidity / Air Quality / Thermostat modes, max-wins combination, AQ cooldown bypass, partial sensor degradation, notification throttle with recovery notification, change frequency delay toggle. |
