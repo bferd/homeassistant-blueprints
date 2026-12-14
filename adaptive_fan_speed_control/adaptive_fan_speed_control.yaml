@@ -505,6 +505,7 @@ variables:
   companion_speed: !input companion_speed
   companion_delay_seconds: !input companion_delay_seconds
   companion_stop_delay_seconds: !input companion_stop_delay_seconds
+  companion_on_state: 'on'
   sensor_entities: !input sensor_entities
   fan_speed: '{{ state_attr(fan_switch,''percentage'') | float(0)}}'
   sensor_eval: >-
@@ -588,7 +589,7 @@ variables:
       {% endif %}
     {% endfor %}
     {{ {'contributions': ns.contributions, 'unavailable': ns.unavailable, 'aq_active': ns.aq_active} }}
-  companion_on: "{{ companion_entity not in [none, ''] and (is_state_attr(companion_entity, 'hvac_action', 'heating') if companion_entity.split('.')[0] == 'climate' else is_state(companion_entity, 'on')) }}"
+  companion_on: "{{ companion_entity not in [none, ''] and (is_state_attr(companion_entity, 'hvac_action', 'heating') if companion_entity.split('.')[0] == 'climate' else is_state(companion_entity, companion_on_state)) }}"
   companion_vote: "{{ [companion_speed | float(0), 100] | min if companion_on else 0 }}"
   sensor_top: "{{ sensor_eval.contributions | max if sensor_eval.contributions | length > 0 else 0 }}"
   unavailable_entities: "{{ sensor_eval.unavailable }}"
@@ -646,7 +647,7 @@ action:
   then:
   - wait_template: >-
       {% set c = companion_entity %}
-      {% set heating = is_state_attr(c, 'hvac_action', 'heating') if c.split('.')[0] == 'climate' else is_state(c, 'on') %}
+      {% set heating = is_state_attr(c, 'hvac_action', 'heating') if c.split('.')[0] == 'climate' else is_state(c, companion_on_state) %}
       {{ not heating or (blocker_entity not in [none, ''] and is_state(blocker_entity, 'on')) }}
     timeout:
       seconds: "{{ companion_delay_seconds | int(0) }}"
@@ -655,7 +656,7 @@ action:
     alias: Heat source kept heating for the whole delay, otherwise stop and let the next check decide
     value_template: >-
       {% set c = companion_entity %}
-      {% set heating = is_state_attr(c, 'hvac_action', 'heating') if c.split('.')[0] == 'climate' else is_state(c, 'on') %}
+      {% set heating = is_state_attr(c, 'hvac_action', 'heating') if c.split('.')[0] == 'climate' else is_state(c, companion_on_state) %}
       {{ heating and (blocker_entity in [none, ''] or is_state(blocker_entity, 'off')) }}
 - if:
   - condition: template
@@ -669,7 +670,7 @@ action:
   then:
   - wait_template: >-
       {% set c = companion_entity %}
-      {% set heating = is_state_attr(c, 'hvac_action', 'heating') if c.split('.')[0] == 'climate' else is_state(c, 'on') %}
+      {% set heating = is_state_attr(c, 'hvac_action', 'heating') if c.split('.')[0] == 'climate' else is_state(c, companion_on_state) %}
       {{ heating or (blocker_entity not in [none, ''] and is_state(blocker_entity, 'on')) }}
     timeout:
       seconds: "{{ companion_stop_delay_seconds | int(0) }}"
@@ -678,7 +679,7 @@ action:
     alias: Heat source did not resume heating during the delay and the blocker is off, otherwise stop and let the next check decide
     value_template: >-
       {% set c = companion_entity %}
-      {% set heating = is_state_attr(c, 'hvac_action', 'heating') if c.split('.')[0] == 'climate' else is_state(c, 'on') %}
+      {% set heating = is_state_attr(c, 'hvac_action', 'heating') if c.split('.')[0] == 'climate' else is_state(c, companion_on_state) %}
       {{ not heating and (blocker_entity in [none, ''] or is_state(blocker_entity, 'off')) }}
 - if:
   - condition: template
